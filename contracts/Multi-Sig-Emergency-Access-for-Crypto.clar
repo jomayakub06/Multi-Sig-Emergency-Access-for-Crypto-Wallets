@@ -223,3 +223,108 @@
     none
   )
 )
+
+(define-map guardian-activity
+  { wallet-id: uint, guardian: principal }
+  {
+    last-active: uint,
+    total-confirmations: uint,
+    avg-response-time: uint,
+    reliability-score: uint
+  }
+)
+
+(define-map recovery-metrics
+  { wallet-id: uint }
+  {
+    total-recoveries: uint,
+    fastest-recovery: uint,
+    slowest-recovery: uint,
+    guardian-participation-rate: uint
+  }
+)
+
+(define-public (ping-guardian (wallet-id uint))
+  (let
+    (
+      (wallet (unwrap! (map-get? wallets { wallet-id: wallet-id }) err-wallet-not-found))
+      (guardian-info (unwrap! (map-get? guardians { wallet-id: wallet-id, guardian: tx-sender }) err-invalid-guardian))
+      (current-activity (default-to 
+        { last-active: u0, total-confirmations: u0, avg-response-time: u0, reliability-score: u0 }
+        (map-get? guardian-activity { wallet-id: wallet-id, guardian: tx-sender })))
+    )
+    (asserts! (get active guardian-info) err-invalid-guardian)
+    (map-set guardian-activity
+      { wallet-id: wallet-id, guardian: tx-sender }
+      (merge current-activity { last-active: stacks-block-height })
+    )
+    (ok true)
+  )
+)
+
+(define-private (update-guardian-activity (wallet-id uint) (guardian principal))
+  (let
+    (
+      (current-activity (default-to 
+        { last-active: u0, total-confirmations: u0, avg-response-time: u0, reliability-score: u0 }
+        (map-get? guardian-activity { wallet-id: wallet-id, guardian: guardian })))
+      (new-confirmations (+ (get total-confirmations current-activity) u1))
+      (reliability (calculate-reliability-score wallet-id guardian))
+    )
+    (map-set guardian-activity
+      { wallet-id: wallet-id, guardian: guardian }
+      {
+        last-active: stacks-block-height,
+        total-confirmations: new-confirmations,
+        avg-response-time: (get avg-response-time current-activity),
+        reliability-score: reliability
+      }
+    )
+  )
+)
+
+(define-private (calculate-reliability-score (wallet-id uint) (guardian principal))
+  (let
+    (
+      (activity (default-to 
+        { last-active: u0, total-confirmations: u0, avg-response-time: u0, reliability-score: u0 }
+        (map-get? guardian-activity { wallet-id: wallet-id, guardian: guardian })))
+      (blocks-since-active (- stacks-block-height (get last-active activity)))
+      (base-score u100)
+    )
+    (if (> blocks-since-active u1008)
+      (/ base-score u2)
+      base-score
+    )
+  )
+)
+
+(define-read-only (get-guardian-activity (wallet-id uint) (guardian principal))
+  (map-get? guardian-activity { wallet-id: wallet-id, guardian: guardian })
+)
+
+(define-read-only (get-inactive-guardians (wallet-id uint))
+  (let
+    (
+      (threshold u1008)
+    )
+    (ok threshold)
+  )
+)
+
+(define-read-only (get-wallet-guardian-health (wallet-id uint))
+  (let
+    (
+      (wallet (unwrap! (map-get? wallets { wallet-id: wallet-id }) err-wallet-not-found))
+      (metrics (default-to 
+        { total-recoveries: u0, fastest-recovery: u0, slowest-recovery: u0, guardian-participation-rate: u0 }
+        (map-get? recovery-metrics { wallet-id: wallet-id })))
+    )
+    (ok {
+      total-guardians: u0,
+      active-guardians: u0,
+      avg-reliability: u0,
+      last-activity-check: stacks-block-height
+    })
+  )
+)
