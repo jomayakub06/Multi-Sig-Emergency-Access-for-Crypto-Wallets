@@ -10,6 +10,10 @@
 (define-constant err-guardian-already-exists (err u108))
 (define-constant err-insufficient-balance (err u109))
 
+(define-constant err-no-backup-guardians (err u110))
+(define-constant err-rotation-cooldown (err u111))
+(define-constant err-guardian-limit-reached (err u112))
+
 (define-map wallets
   { wallet-id: uint }
   {
@@ -326,5 +330,105 @@
       avg-reliability: u0,
       last-activity-check: stacks-block-height
     })
+  )
+)
+
+
+(define-map backup-guardians
+  { wallet-id: uint, backup-guardian: principal }
+  { added-at: uint, promotion-score: uint }
+)
+
+(define-map rotation-settings
+  { wallet-id: uint }
+  {
+    max-guardians: uint,
+    inactivity-threshold: uint,
+    rotation-cooldown: uint,
+    last-rotation: uint,
+    auto-rotation-enabled: bool
+  }
+)
+
+(define-public (add-backup-guardian (wallet-id uint) (backup-guardian principal))
+  (let
+    (
+      (wallet (unwrap! (map-get? wallets { wallet-id: wallet-id }) err-wallet-not-found))
+    )
+    (asserts! (is-eq tx-sender (get owner wallet)) err-not-authorized)
+    (map-set backup-guardians
+      { wallet-id: wallet-id, backup-guardian: backup-guardian }
+      { added-at: stacks-block-height, promotion-score: u50 }
+    )
+    (ok true)
+  )
+)
+
+(define-public (enable-auto-rotation (wallet-id uint) (max-guardians uint) (inactivity-threshold uint))
+  (let
+    (
+      (wallet (unwrap! (map-get? wallets { wallet-id: wallet-id }) err-wallet-not-found))
+    )
+    (asserts! (is-eq tx-sender (get owner wallet)) err-not-authorized)
+    (map-set rotation-settings
+      { wallet-id: wallet-id }
+      {
+        max-guardians: max-guardians,
+        inactivity-threshold: inactivity-threshold,
+        rotation-cooldown: u144,
+        last-rotation: u0,
+        auto-rotation-enabled: true
+      }
+    )
+    (ok true)
+  )
+)
+
+(define-public (rotate-guardian (wallet-id uint) (inactive-guardian principal) (backup-guardian principal))
+  (let
+    (
+      (wallet (unwrap! (map-get? wallets { wallet-id: wallet-id }) err-wallet-not-found))
+      (settings (unwrap! (map-get? rotation-settings { wallet-id: wallet-id }) err-wallet-not-found))
+      (backup-info (unwrap! (map-get? backup-guardians { wallet-id: wallet-id, backup-guardian: backup-guardian }) err-no-backup-guardians))
+
+    )
+    (asserts! (is-eq tx-sender (get owner wallet)) err-not-authorized)
+    (asserts! (get auto-rotation-enabled settings) err-not-authorized)
+    (asserts! (> (- stacks-block-height (get last-rotation settings)) (get rotation-cooldown settings)) err-rotation-cooldown)
+    (asserts! (is-guardian-inactive wallet-id inactive-guardian (get inactivity-threshold settings)) err-not-authorized)
+    
+    (map-delete guardians { wallet-id: wallet-id, guardian: inactive-guardian })
+    (map-set guardians
+      { wallet-id: wallet-id, guardian: backup-guardian }
+      { active: true, added-at: stacks-block-height }
+    )
+    (map-delete backup-guardians { wallet-id: wallet-id, backup-guardian: backup-guardian })
+    (map-set rotation-settings
+      { wallet-id: wallet-id }
+      (merge settings { last-rotation: stacks-block-height })
+    )
+    (ok true)
+  )
+)
+
+(define-private (is-guardian-inactive (wallet-id uint) (guardian principal) (threshold uint))
+  (match (map-get? guardian-activity { wallet-id: wallet-id, guardian: guardian })
+    activity (> (- stacks-block-height (get last-active activity)) threshold)
+    true
+  )
+)
+
+(define-read-only (get-backup-guardians (wallet-id uint))
+  (ok true)
+)
+
+(define-read-only (get-rotation-eligibility (wallet-id uint))
+  (match (map-get? rotation-settings { wallet-id: wallet-id })
+    settings (ok {
+      enabled: (get auto-rotation-enabled settings),
+      cooldown-remaining: (- (get rotation-cooldown settings) (- stacks-block-height (get last-rotation settings))),
+      threshold: (get inactivity-threshold settings)
+    })
+    err-wallet-not-found
   )
 )
