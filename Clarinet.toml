@@ -9,6 +9,10 @@ requirements = []
 path = 'contracts/Multi-Sig-Emergency-Access-for-Crypto.clar'
 clarity_version = 3
 epoch = 3.1
+[contracts.guardian-reputation]
+path = 'contracts/guardian-reputation.clar'
+clarity_version = 3
+epoch = 3.1
 [repl.analysis]
 passes = ['check_checker']
 
