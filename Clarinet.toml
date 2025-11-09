@@ -1,0 +1,31 @@
+[project]
+name = 'Multi-Sig-Emergency-Access-for-Crypto-Wallets'
+description = ''
+authors = []
+telemetry = true
+cache_dir = '.\.cache'
+requirements = []
+[contracts.Multi-Sig-Emergency-Access-for-Crypto]
+path = 'contracts/Multi-Sig-Emergency-Access-for-Crypto.clar'
+clarity_version = 3
+epoch = 3.1
+[contracts.guardian-reputation]
+path = 'contracts/guardian-reputation.clar'
+clarity_version = 3
+epoch = 3.1
+[contracts.scheduled-withdrawals]
+path = 'contracts/scheduled-withdrawals.clar'
+clarity_version = 3
+epoch = 3.1
+[repl.analysis]
+passes = ['check_checker']
+
+[repl.analysis.check_checker]
+strict = false
+trusted_sender = false
+trusted_caller = false
+callee_filter = false
+
+[repl.remote_data]
+enabled = false
+api_url = 'https://api.hiro.so'
